@@ -44,6 +44,7 @@
 #include <so3_math.h>
 #include <rclcpp/rclcpp.hpp>
 #include <Eigen/Core>
+#include "fast_lio/msg/lio_state.hpp"
 #include "IMU_Processing.hpp"
 #include <nav_msgs/msg/odometry.hpp>
 #include <nav_msgs/msg/path.hpp>
@@ -926,11 +927,12 @@ public:
         {
             sub_pcl_pc_ = this->create_subscription<sensor_msgs::msg::PointCloud2>(lid_topic, rclcpp::SensorDataQoS(), standard_pcl_cbk);
         }
-        sub_imu_ = this->create_subscription<sensor_msgs::msg::Imu>(imu_topic, 10, imu_cbk);
+        sub_imu_ = this->create_subscription<sensor_msgs::msg::Imu>(imu_topic, rclcpp::SensorDataQoS().keep_last(200), imu_cbk);
         pubLaserCloudFull_ = this->create_publisher<sensor_msgs::msg::PointCloud2>("/cloud_registered", 20);
         pubLaserCloudFull_body_ = this->create_publisher<sensor_msgs::msg::PointCloud2>("/cloud_registered_body", 20);
         pubLaserCloudEffect_ = this->create_publisher<sensor_msgs::msg::PointCloud2>("/cloud_effected", 20);
         pubLaserCloudMap_ = this->create_publisher<sensor_msgs::msg::PointCloud2>("/Laser_map", 20);
+        state_pub_ = create_publisher<fast_lio::msg::LioState>("/fast_lio/state", 10);
         pubOdomAftMapped_ = this->create_publisher<nav_msgs::msg::Odometry>("/Odometry", 20);
         pubPath_ = this->create_publisher<nav_msgs::msg::Path>("/path", 20);
         tf_broadcaster_ = std::make_unique<tf2_ros::TransformBroadcaster>(*this);
@@ -955,6 +957,35 @@ public:
     }
 
 private:
+    rclcpp::Publisher<fast_lio::msg::LioState>::SharedPtr state_pub_;
+
+    void publish_corrected_state()
+    {
+        const auto &s = state_point;
+        const double scale = p_imu->acceleration_scale();
+        const Eigen::Quaterniond q(s.rot.toRotationMatrix());
+        const Eigen::Vector3d gravity(s.grav[0], s.grav[1], s.grav[2]);
+        if (effct_feat_num < 1 || !std::isfinite(scale) || scale <= 0 ||
+            !s.pos.allFinite() || !s.vel.allFinite() || !s.bg.allFinite() ||
+            !s.ba.allFinite() || !gravity.allFinite() || !q.coeffs().allFinite()) return;
+        fast_lio::msg::LioState msg;
+        msg.header.stamp = get_ros_time(lidar_end_time);
+        msg.header.frame_id = "camera_init";
+        msg.child_frame_id = "body";
+        auto set_xyz = [](auto &out, const auto &in) {
+            out.x = in.x(); out.y = in.y(); out.z = in.z();
+        };
+        set_xyz(msg.position, s.pos);
+        set_xyz(msg.orientation, q);
+        msg.orientation.w = q.w();
+        set_xyz(msg.velocity_world, s.vel);
+        set_xyz(msg.gyro_bias, s.bg);
+        set_xyz(msg.accel_bias, s.ba);
+        set_xyz(msg.gravity_world, gravity);
+        msg.acceleration_scale = scale;
+        state_pub_->publish(msg);
+    }
+
     void timer_callback()
     {
         if(sync_packages(Measures))
@@ -1061,6 +1092,7 @@ private:
             double t_update_end = omp_get_wtime();
 
             /******* Publish odometry *******/
+            publish_corrected_state();
             publish_odometry(pubOdomAftMapped_, tf_broadcaster_);
 
             /*** add the feature points to map kdtree ***/

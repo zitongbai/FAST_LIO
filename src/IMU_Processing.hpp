@@ -31,6 +31,8 @@ const bool time_list(PointType &x, PointType &y) {return (x.curvature < y.curvat
 class ImuProcess
 {
  public:
+  double acceleration_scale() const { return G_m_s2 / mean_acc.norm(); }
+
   EIGEN_MAKE_ALIGNED_OPERATOR_NEW
 
   ImuProcess();
@@ -257,7 +259,7 @@ void ImuProcess::UndistortPcl(const MeasureGroup &meas, esekfom::esekf<state_ikf
 
     // fout_imu << setw(10) << head->header.stamp.toSec() - first_lidar_time << " " << angvel_avr.transpose() << " " << acc_avr.transpose() << endl;
 
-    acc_avr     = acc_avr * G_m_s2 / mean_acc.norm(); // - state_inout.ba;
+    acc_avr     = acc_avr * acceleration_scale(); // - state_inout.ba;
 
     if(head_stamp < last_lidar_end_time_)
     {
