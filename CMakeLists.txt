@@ -114,7 +114,24 @@ endif()
 ament_target_dependencies(fastlio_mapping ${dependencies})
 
 # ---------------- Install --------------- #
-install(TARGETS fastlio_mapping
+add_executable(imu_propagator_node src/imu_propagator_node.cpp)
+target_include_directories(imu_propagator_node PRIVATE include)
+ament_target_dependencies(imu_propagator_node rclcpp sensor_msgs nav_msgs)
+target_link_libraries(imu_propagator_node Eigen3::Eigen)
+if($ENV{ROS_DISTRO} IN_LIST EOL_LIST)
+  rosidl_target_interfaces(imu_propagator_node ${PROJECT_NAME} "rosidl_typesupport_cpp")
+else()
+  target_link_libraries(imu_propagator_node ${cpp_typesupport_target})
+endif()
+
+if(BUILD_TESTING)
+  find_package(ament_cmake_gtest REQUIRED)
+  ament_add_gtest(test_propagator test/test_propagator.cpp)
+  target_include_directories(test_propagator PRIVATE include)
+  target_link_libraries(test_propagator Eigen3::Eigen)
+endif()
+
+install(TARGETS fastlio_mapping imu_propagator_node
   DESTINATION lib/${PROJECT_NAME}
 )
 
